@@ -51,12 +51,17 @@ class TokenBucketRateLimiter:
 
             user_bucket = self.user_buckets[user_id]
             elapsed = max(0, timestamp - user_bucket.last_refilled)
-            user_bucket.tokens = min(self.capacity, user_bucket.tokens + elapsed * self.refill_rate)
+            tokens = min(self.capacity, user_bucket.tokens + elapsed * self.refill_rate)
+
+            user_bucket.tokens = tokens
             user_bucket.last_refilled = timestamp
 
             if user_bucket.tokens >= 1:
                 user_bucket.tokens -= 1
-                return Response(allowed=True, retry_after=0)
+                return Response(
+                    allowed=True,
+                    retry_after=0
+                )
 
             retry_after = (1 - user_bucket.tokens) / self.refill_rate
             return Response(allowed=False, retry_after=retry_after)
@@ -83,10 +88,10 @@ class SlidingWindowRateLimiter:
 
             if len(user_window) < self.max_requests:
                 user_window.append(timestamp)
-                return Response(allowed = True, retry_after = 0)
+                return Response(allowed=True, retry_after=0)
 
             retry_after = user_window[0] + self.window_size - timestamp
-            return Response(allowed = False, retry_after = retry_after)
+            return Response(allowed=False, retry_after=retry_after)
 
 class FixedWindowRateLimiter:
     def __init__(self, max_requests: int, window_size: int):
@@ -113,10 +118,10 @@ class FixedWindowRateLimiter:
 
             if user_window.count < self.max_requests:
                 user_window.count += 1
-                return Response(allowed = True, retry_after = 0)
+                return Response(allowed=True, retry_after=0)
 
             retry_after = ((curr_window + 1) * self.window_size) - timestamp
-            return Response(allowed = False, retry_after = retry_after)
+            return Response(allowed=False, retry_after=retry_after)
 
 class SlidingWindowCounterRateLimiter:
     def __init__(self, max_requests: int, window_size: int):
@@ -131,13 +136,13 @@ class SlidingWindowCounterRateLimiter:
             timestamp = request.timestamp
 
             if user_id not in self.user_windows:
-                self.user_windows[user_id] = UserSlidingWindow(start = 0, current_count=0, previous_count=0)
-
-            curr_window_start = (timestamp // self.window_size) * self.window_size
+               self.user_windows[user_id] = UserSlidingWindow(start = 0, current_count=0, previous_count=0)
 
             user_window = self.user_windows[user_id]
 
-            if user_window.start != curr_window_start:
+            curr_window_start = (timestamp // self.window_size) * self.window_size
+
+            if curr_window_start != user_window.start:
                 if curr_window_start - user_window.start > self.window_size:
                     user_window.previous_count = 0
                 else:
@@ -148,14 +153,14 @@ class SlidingWindowCounterRateLimiter:
             elapsed = timestamp - curr_window_start
             weight = (self.window_size - elapsed) / self.window_size
 
-            estimated_count = user_window.previous_count * weight + user_window.current_count
+            estimated = user_window.previous_count * weight + user_window.current_count
 
-            if estimated_count < self.max_requests:
+            if estimated < self.max_requests:
                 user_window.current_count += 1
-                return Response(allowed = True, retry_after = 0)
+                return Response(allowed=True, retry_after=0)
 
             retry_after = self.window_size - elapsed
-            return Response(allowed = False, retry_after = retry_after)
+            return Response(allowed=False, retry_after=retry_after)
 
 class LeakyBucketRateLimiter:
     def __init__(self, capacity: int, leak_rate: int):
@@ -175,17 +180,19 @@ class LeakyBucketRateLimiter:
             user_bucket = self.user_buckets[user_id]
             elapsed = max(0, timestamp - user_bucket.last_leaked)
             leaked = min(len(user_bucket.requests), int(elapsed * self.leak_rate))
-            
-            if leaked > 0:
-                 user_bucket.last_leaked += leaked / self.leak_rate
 
-            while leaked > 0:
-                user_bucket.requests.popleft()
-                leaked -= 1
+            if leaked > 0:
+                for _ in range(leaked):
+                    user_bucket.requests.popleft()
+
+                if len(user_bucket.requests) == 0:
+                    user_bucket.last_leaked = timestamp
+                else:
+                    user_bucket.last_leaked += (leaked / self.leak_rate)
 
             if len(user_bucket.requests) < self.capacity:
                 user_bucket.requests.append(timestamp)
-                return Response(allowed = True, retry_after = 0)
+                return Response(allowed=True, retry_after=0)
 
             retry_after = max(0, (1 / self.leak_rate) - (timestamp - user_bucket.last_leaked))
-            return Response(allowed = False, retry_after = retry_after)
+            return Response(allowed=False, retry_after=retry_after)
