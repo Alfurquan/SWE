@@ -30,7 +30,7 @@ Initialization
 dp[0] = benefits[0]
 dp[1] = max(benefits[0], benefits[1])
 
-Here dp[i] = max benefits we can achieve by taking i racks
+Here dp[i] = maximum total benefit we can achieve by considering racks from index 0 through index i.
 
 for each benefit i, we have two choices
 - include it if previous one not included
